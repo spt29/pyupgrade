@@ -48,6 +48,10 @@ def test_noop_before_315():
             'itertools.chain(a, x := y)',
             id='chain, multiple arguments, assignment expression',
         ),
+        pytest.param(
+            'list(itertools.chain.from_iterable(x := y))',
+            id='list of from_iterable, assignment expression',
+        ),
     ),
 )
 def test_noop(s):
@@ -178,6 +182,64 @@ def test_noop(s):
             'itertools.chain(f(x, y) for x, y in z)',
             'iter(f(x, y) for x, y in z)',
             id='chain, generator expression with tuple target',
+        ),
+        pytest.param(
+            'list(itertools.chain(a, b))',
+            '[*it for it in (a, b)]',
+            id='list of chain, multiple arguments',
+        ),
+        pytest.param(
+            'set(itertools.chain(*x))',
+            '{*it for it in x}',
+            id='set of chain, one star arg',
+        ),
+        pytest.param(
+            'list(itertools.chain.from_iterable(x))',
+            '[*it for it in x]',
+            id='list of from_iterable',
+        ),
+        pytest.param(
+            'set(itertools.chain.from_iterable(f(x) for x in y))',
+            '{*f(x) for x in y}',
+            id='set of from_iterable, generator expression',
+        ),
+        pytest.param(
+            'list(\n'
+            '    itertools.chain.from_iterable(\n'
+            '        # comment\n'
+            '        f(x)\n'
+            '        for x in y\n'
+            '    ),\n'
+            ')\n',
+
+            '[\n'
+            '        # comment\n'
+            '        *f(x)\n'
+            '        for x in y\n'
+            '    ]\n',
+
+            id='list of from_iterable, multi-line generator expression',
+        ),
+        pytest.param(
+            'list(  # comment\n'
+            '    itertools.chain(a, b)\n'
+            ')\n',
+
+            'list(  # comment\n'
+            '    (*it for it in (a, b))\n'
+            ')\n',
+
+            id='list of chain, comment outside of chain',
+        ),
+        pytest.param(
+            'list(itertools.chain(x))',
+            'list(iter(x))',
+            id='list of chain, single arg',
+        ),
+        pytest.param(
+            'sorted(itertools.chain(a, b))',
+            'sorted((*it for it in (a, b)))',
+            id='chain as the only argument of another call',
         ),
     ),
 )

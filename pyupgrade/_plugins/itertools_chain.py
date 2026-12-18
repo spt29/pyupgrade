@@ -24,6 +24,8 @@ from pyupgrade._token_helpers import to_coding_token
 
 # the iterable of `for x in ...` must be a disjunction
 _NEEDS_PARENS_AS_ITER = (ast.IfExp, ast.Lambda)
+# list(chain(...)) => [*it for it in ...]
+_COLLECTION_BRACKETS = {'list': ('[', ']'), 'set': ('{', '}')}
 
 
 def _has_walrus(nodes: list[ast.expr]) -> bool:
@@ -135,6 +137,65 @@ def _fix_chain_multiple(i: int, tokens: list[Token]) -> None:
     tokens[i:end] = [Token('CODE', src)]
 
 
+def _fix_in_collection(
+        i: int,
+        tokens: list[Token],
+        *,
+        fix: TokenFunc,
+        brackets: tuple[str, str],
+) -> None:
+    k = find_call(tokens, i)
+    _, end = parse_call_args(tokens, k)
+    inner = to_coding_token(tokens, k + 1)
+    _, inner_end = parse_call_args(tokens, find_call(tokens, inner))
+
+    size = len(tokens)
+    fix(inner, tokens)
+    inner_end += len(tokens) - size
+    end += len(tokens) - size
+
+    removed = tokens[i:inner] + tokens[inner_end:end]
+    if (
+            # the fix left the call alone
+            not tokens[inner].src.startswith('(') or
+            any(token.name == 'COMMENT' for token in removed)
+    ):
+        return
+
+    # the fix left a generator expression: use its parentheses
+    open_, close = brackets
+    first = tokens[inner]
+    tokens[inner] = first._replace(src=f'{open_}{first.src[1:]}')
+    last = tokens[inner_end - 1]
+    tokens[inner_end - 1] = last._replace(src=f'{last.src[:-1]}{close}')
+    del tokens[inner_end:end]
+    del tokens[i:inner]
+
+
+def _offset_and_func(
+        node: ast.Call,
+        parent: ast.AST,
+        func: TokenFunc,
+) -> tuple[Offset, TokenFunc]:
+    if (
+            isinstance(parent, ast.Call) and
+            isinstance(parent.func, ast.Name) and
+            parent.func.id in _COLLECTION_BRACKETS and
+            len(parent.args) == 1 and
+            parent.args[0] is node and
+            not parent.keywords
+    ):
+        brackets = _COLLECTION_BRACKETS[parent.func.id]
+        func = functools.partial(
+            _fix_in_collection,
+            fix=func,
+            brackets=brackets,
+        )
+        return ast_to_offset(parent), func
+    else:
+        return ast_to_offset(node), func
+
+
 @register(ast.Call)
 def visit_Call(
         state: State,
@@ -159,7 +220,7 @@ def visit_Call(
             arg=node.args[0],
             walrus=_has_walrus(node.args),
         )
-        yield ast_to_offset(node), func
+        yield _offset_and_func(node, parent, func)
     elif (
             state.settings.min_version >= (3, 15) and
             is_name_attr(
@@ -174,8 +235,8 @@ def visit_Call(
             if not _has_walrus(node.args):
                 parens = isinstance(node.args[0].value, _NEEDS_PARENS_AS_ITER)
                 func = functools.partial(_fix_chain_starred, parens=parens)
-                yield ast_to_offset(node), func
+                yield _offset_and_func(node, parent, func)
         elif len(node.args) == 1:
             yield ast_to_offset(node), _fix_chain_to_iter
         elif not _has_walrus(node.args):
-            yield ast_to_offset(node), _fix_chain_multiple
+            yield _offset_and_func(node, parent, _fix_chain_multiple)
