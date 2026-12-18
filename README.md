@@ -1,6 +1,41 @@
 [![build status](https://github.com/asottile/pyupgrade/actions/workflows/main.yml/badge.svg)](https://github.com/asottile/pyupgrade/actions/workflows/main.yml)
 [![pre-commit.ci status](https://results.pre-commit.ci/badge/github/asottile/pyupgrade/main.svg)](https://results.pre-commit.ci/latest/github/asottile/pyupgrade/main)
 
+> [!NOTE]
+> This branch (`py315-fixes` of spt29/pyupgrade) is pyupgrade 3.22.0 plus
+> three fixes for `--py315-plus` that are not upstream:
+>
+> - `chain.from_iterable(f(x) for x in y)` → `(*f(x) for x in y)`, instead of
+>   the wrong `(*it for it in f(x) for x in y)` (or a crash for `for a, b in c`).
+> - `[x for a in b for x in a.get(k) or ()]` → `[*(a.get(k) or ()) for a in b]`,
+>   instead of a syntax error.
+> - `list(chain(a, b))` → `[*it for it in (a, b)]`, instead of
+>   `list((*it for it in (a, b)))` (flake8 C400); `set(...)` likewise.
+>
+> Install it with pipx on Python 3.15, after `pipx uninstall pyupgrade` if it
+> is installed already:
+>
+> ```bash
+> pipx install --python python3.15 git+https://github.com/spt29/pyupgrade@py315-fixes
+> ```
+>
+> `pipx reinstall --python python3.15 pyupgrade` picks up later commits of
+> this branch; without `--python`, pipx rebuilds the venv on its own Python.
+> pyupgrade must run on Python 3.15: an older Python can't parse 3.15 syntax
+> and leaves such files unchanged.
+>
+> To update this branch from upstream, rebase it onto upstream's `main`, so
+> the history stays linear, force-push it, then reinstall as above:
+>
+> ```bash
+> git switch py315-fixes
+> git pull --rebase https://github.com/asottile/pyupgrade main
+> git push --force-with-lease fork py315-fixes  # fork: the remote of spt29/pyupgrade
+> ```
+>
+> If upstream changed the same code, the rebase stops with conflicts: skip a
+> commit whose bug upstream fixed itself (`git rebase --skip`).
+
 pyupgrade
 =========
 
